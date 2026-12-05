@@ -8,10 +8,16 @@ import {
   Plus,
   Loader2,
   AlertCircle,
+  AlertTriangle,
   Edit3,
   Wand2,
 } from 'lucide-react';
-import { Category, WardrobeItem } from '../types';
+import {
+  Category,
+  DuplicateCheck,
+  MatchedItemPreview,
+  WardrobeItem,
+} from '../types';
 import {
   CATEGORIES,
   compressImageFile,
@@ -44,6 +50,10 @@ interface DraftItem {
   studioImageUrl: string | null;
   originalImageUrl: string | null;
   previewMode: 'after' | 'before';
+  imageHash: string | null;
+  duplicateCheck: DuplicateCheck | null;
+  matchedItem: MatchedItemPreview | null;
+  duplicateDismissed: boolean;
 }
 
 export function IntakeView({
@@ -82,7 +92,8 @@ export function IntakeView({
       const today = new Date().toISOString().slice(0, 10);
 
       try {
-        const { extracted } = await api.catalogImage(dataUrl);
+        const res = await api.catalogImage(dataUrl);
+        const { extracted } = res;
         setDraft({
           imageDataUrl: dataUrl,
           name: extracted.name,
@@ -98,6 +109,10 @@ export function IntakeView({
           studioImageUrl: null,
           originalImageUrl: null,
           previewMode: 'after',
+          imageHash: res.imageHash || null,
+          duplicateCheck: res.duplicateCheck || null,
+          matchedItem: res.matchedItem || null,
+          duplicateDismissed: false,
         });
       } catch (aiErr) {
         // Still open confirmation card with photo so user can edit manually if AI fails
@@ -121,6 +136,10 @@ export function IntakeView({
           studioImageUrl: null,
           originalImageUrl: null,
           previewMode: 'after',
+          imageHash: null,
+          duplicateCheck: null,
+          matchedItem: null,
+          duplicateDismissed: false,
         });
       }
     } catch (readErr) {
@@ -203,6 +222,7 @@ export function IntakeView({
           : {
               imageDataUrl: draft.imageDataUrl,
             }),
+        imageHash: draft.imageHash || undefined,
         name: draft.name || 'Untitled Garment',
         category: draft.category,
         brand: draft.brand || 'Unbranded',
@@ -252,6 +272,10 @@ export function IntakeView({
       ? draft.studioImageUrl
       : draft.imageDataUrl
     : '';
+
+  const duplicateWarningActive = Boolean(
+    draft?.duplicateCheck?.isDuplicate && !draft.duplicateDismissed
+  );
 
   return (
     <div className="space-y-8">
@@ -366,6 +390,77 @@ export function IntakeView({
             <div className="mt-4 flex items-start gap-2 rounded-xl border border-[#D4A753]/60 bg-[#FDF8EC] p-3 text-xs text-[#7A5617]">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
               <p>{error}</p>
+            </div>
+          ) : null}
+
+          {duplicateWarningActive && draft.duplicateCheck ? (
+            <div className="mt-4 rounded-xl border border-amber-400/70 bg-amber-50 p-4 text-amber-950">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
+                  <span className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-900">
+                    Possible Duplicate Detected
+                  </span>
+                </div>
+                <span className="rounded-full border border-amber-300 bg-white px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-800">
+                  {draft.duplicateCheck.confidence === 'exact'
+                    ? 'Exact Match'
+                    : draft.duplicateCheck.confidence === 'high'
+                    ? 'High Confidence'
+                    : 'Possible Match'}
+                </span>
+              </div>
+
+              <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                {draft.matchedItem ? (
+                  <div className="flex items-center gap-3 rounded-lg border border-amber-200 bg-white p-2.5">
+                    <img
+                      src={draft.matchedItem.imageUrl}
+                      alt={draft.matchedItem.name}
+                      className="h-12 w-12 shrink-0 rounded border border-[#E5E0D8] bg-[#F5F2EC] object-cover"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-[#6B655D]">
+                        {draft.matchedItem.brand} · Size {draft.matchedItem.size}
+                      </p>
+                      <p className="truncate text-xs font-medium text-[#1A1918]">
+                        {draft.matchedItem.name}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-amber-900">
+                        {draft.duplicateCheck.reason}
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-amber-900">{draft.duplicateCheck.reason}</p>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraft(null);
+                      setError(null);
+                      setCleanError(null);
+                      showToast('Discarded duplicate item');
+                    }}
+                    className="rounded-full bg-amber-900 px-4 py-2 text-xs font-medium text-white hover:bg-amber-950"
+                  >
+                    Discard Duplicate
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraft((prev) =>
+                        prev ? { ...prev, duplicateDismissed: true } : null
+                      )
+                    }
+                    className="rounded-full border border-amber-300 bg-white px-3.5 py-2 text-xs font-medium text-amber-950 hover:border-amber-700"
+                  >
+                    Add Anyway (Keep Both)
+                  </button>
+                </div>
+              </div>
             </div>
           ) : null}
 
@@ -582,10 +677,20 @@ export function IntakeView({
                 <button
                   type="submit"
                   disabled={saving || cleaningDraft}
-                  className="inline-flex items-center gap-2 rounded-full bg-[#1A1918] px-6 py-2.5 text-xs font-medium text-[#FAF8F5] hover:bg-[#33312E] disabled:opacity-50"
+                  className={`inline-flex items-center gap-2 rounded-full px-6 py-2.5 text-xs font-medium disabled:opacity-50 ${
+                    duplicateWarningActive
+                      ? 'bg-amber-800 text-white hover:bg-amber-900'
+                      : 'bg-[#1A1918] text-[#FAF8F5] hover:bg-[#33312E]'
+                  }`}
                 >
                   <Check className="h-4 w-4" />
-                  <span>{saving ? 'Saving to Wardrobe...' : 'Save to Wardrobe'}</span>
+                  <span>
+                    {saving
+                      ? 'Saving to Wardrobe...'
+                      : duplicateWarningActive
+                      ? 'Save Anyway as Duplicate'
+                      : 'Save to Wardrobe'}
+                  </span>
                 </button>
               </div>
             </div>

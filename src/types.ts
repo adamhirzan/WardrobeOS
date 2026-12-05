@@ -20,6 +20,7 @@ export interface WardrobeItem {
   wears: number;
   imageUrl: string;
   originalImageUrl?: string | null;
+  imageHash?: string | null;
   notes?: string;
   createdAt: string;
   lastWornAt: string | null;
@@ -73,6 +74,28 @@ export interface CatalogExtraction {
   price: number;
   notes: string;
   needsStudioClean?: boolean;
+}
+
+export interface DuplicateCheck {
+  isDuplicate: boolean;
+  matchedItemId: string | null;
+  confidence: 'exact' | 'high' | 'possible' | 'none';
+  reason: string;
+}
+
+export interface MatchedItemPreview {
+  id: string;
+  name: string;
+  brand: string;
+  size: string;
+  imageUrl: string;
+}
+
+export interface CatalogResponse {
+  extracted: CatalogExtraction;
+  imageHash: string | null;
+  duplicateCheck: DuplicateCheck;
+  matchedItem: MatchedItemPreview | null;
 }
 
 export interface StudioCleanResponse {

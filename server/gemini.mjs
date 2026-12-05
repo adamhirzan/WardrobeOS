@@ -71,14 +71,27 @@ function normalizeCategory(raw) {
   return 'Tops';
 }
 
-export async function catalogItemFromImage({ imageBase64, mimeType }) {
+export async function catalogItemFromImage({ imageBase64, mimeType, existingItems = [] }) {
   const ai = getClient();
   const model = getModelName();
   const cleanMime = normalizeMimeType(mimeType, 'image/jpeg');
 
+  const compactWardrobe = (Array.isArray(existingItems) ? existingItems : []).map((it) => ({
+    id: it.id,
+    brand: it.brand,
+    name: it.name,
+    category: it.category,
+    color: it.color,
+    material: it.fabric,
+  }));
+
   const prompt = `You are a luxury fashion archivist and retail catalog specialist.
 Inspect this photo of a clothing item, accessory, footwear, or retail price tag.
-Extract the item's details accurately. If a price tag is visible, read the exact brand, item name, size, fabric composition, and price from the tag. If no price tag is visible, make a realistic retail estimate for the garment shown.
+1. Extract the item's details accurately. If a price tag is visible, read the exact brand, item name, size, fabric composition, and price from the tag. If no price tag is visible, make a realistic retail estimate for the garment shown.
+2. Check whether this uploaded photo appears to be the exact same garment already in the user's EXISTING WARDROBE below (e.g., same jersey/team/print, same brand + style + color, or exact duplicate item). Only flag a duplicate when there is a genuine visual/product match; if it is a different garment or the wardrobe is empty, set "isDuplicate": false.
+
+EXISTING WARDROBE:
+${JSON.stringify(compactWardrobe, null, 2)}
 
 Return ONLY valid JSON with these exact keys:
 {
@@ -90,12 +103,20 @@ Return ONLY valid JSON with these exact keys:
   "size": "garment size on tag or best estimate (e.g., M, 32, US 10, One Size)",
   "price": 85,
   "notes": "short 1-sentence styling or silhouette note",
-  "needsStudioClean": true
+  "needsStudioClean": true,
+  "duplicateCheck": {
+    "isDuplicate": false,
+    "matchedItemId": null,
+    "confidence": "none",
+    "reason": ""
+  }
 }
 Rules:
 - "price" must be a plain positive number (no currency symbols).
 - "category" MUST be one of Headwear, Tops, Bottoms, Footwear, Accessories.
-- "needsStudioClean" MUST be true if hands, arms, people, hangers, laptops, desks, or messy room/background clutter are visible; false if the garment is already cleanly presented on a plain studio background.`;
+- "needsStudioClean" MUST be true if hands, arms, people, hangers, laptops, desks, or messy room/background clutter are visible; false if the garment is already cleanly presented on a plain studio background.
+- "duplicateCheck.confidence" MUST be strictly one of: "exact", "high", "possible", "none".
+- If "duplicateCheck.isDuplicate" is true, "duplicateCheck.matchedItemId" MUST be an exact "id" from EXISTING WARDROBE and "duplicateCheck.reason" must explain why it matched; otherwise set "matchedItemId": null, "confidence": "none", and "reason": "".`;
 
   const response = await ai.models.generateContent({
     model,
@@ -117,6 +138,17 @@ Rules:
   const parsed = extractJson(response.text);
   const priceNum = Number(String(parsed.price ?? '').replace(/[^0-9.]/g, ''));
 
+  const validExistingIds = new Set(compactWardrobe.map((it) => it.id));
+  const rawDup = parsed.duplicateCheck || {};
+  const allowedConf = new Set(['exact', 'high', 'possible', 'none']);
+  const rawId = typeof rawDup.matchedItemId === 'string' ? rawDup.matchedItemId.trim() : null;
+  const hasValidMatch = Boolean(rawDup.isDuplicate && rawId && validExistingIds.has(rawId));
+  const confidence = hasValidMatch
+    ? allowedConf.has(rawDup.confidence) && rawDup.confidence !== 'none'
+      ? rawDup.confidence
+      : 'possible'
+    : 'none';
+
   return {
     name: String(parsed.name || 'Cataloged Garment').trim(),
     category: normalizeCategory(parsed.category),
@@ -127,6 +159,12 @@ Rules:
     price: Number.isFinite(priceNum) && priceNum > 0 ? Math.round(priceNum) : 75,
     notes: String(parsed.notes || '').trim(),
     needsStudioClean: Boolean(parsed.needsStudioClean),
+    duplicateCheck: {
+      isDuplicate: hasValidMatch,
+      matchedItemId: hasValidMatch ? rawId : null,
+      confidence,
+      reason: hasValidMatch ? String(rawDup.reason || 'Matches an existing wardrobe piece.').trim() : '',
+    },
   };
 }
 

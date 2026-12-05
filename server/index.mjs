@@ -7,6 +7,8 @@ import {
   UPLOADS_DIR,
   readDb,
   resetToSeed,
+  computeBase64Sha256,
+  findItemByImageHash,
   saveBase64Image,
   readLocalImageAsInlineData,
   addItem,
@@ -192,8 +194,46 @@ app.post('/api/ai/catalog', async (req, res) => {
       return res.status(400).json({ error: 'Image is required for auto-cataloging' });
     }
 
-    const extracted = await catalogItemFromImage({ imageBase64, mimeType });
-    res.json({ extracted });
+    const db = readDb();
+    const imageHash = computeBase64Sha256(imageBase64);
+    const exactHashMatch = findItemByImageHash(db.items, imageHash);
+
+    const extracted = await catalogItemFromImage({
+      imageBase64,
+      mimeType,
+      existingItems: db.items,
+    });
+
+    const duplicateCheck = exactHashMatch
+      ? {
+          isDuplicate: true,
+          matchedItemId: exactHashMatch.id,
+          confidence: 'exact',
+          reason: 'Exact same photo already exists in your wardrobe (SHA-256 match).',
+        }
+      : extracted.duplicateCheck;
+
+    const matchedRecord =
+      duplicateCheck.isDuplicate && duplicateCheck.matchedItemId
+        ? db.items.find((it) => it.id === duplicateCheck.matchedItemId) || null
+        : null;
+
+    const matchedItem = matchedRecord
+      ? {
+          id: matchedRecord.id,
+          name: matchedRecord.name,
+          brand: matchedRecord.brand,
+          size: matchedRecord.size,
+          imageUrl: matchedRecord.imageUrl,
+        }
+      : null;
+
+    res.json({
+      extracted,
+      imageHash,
+      duplicateCheck,
+      matchedItem,
+    });
   } catch (err) {
     handleError(res, err);
   }

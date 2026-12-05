@@ -65,6 +65,27 @@ const EXT_TO_MIME = {
   '.gif': 'image/gif',
 };
 
+export function computeBase64Sha256(base64Data) {
+  if (!base64Data || typeof base64Data !== 'string') return null;
+  return crypto.createHash('sha256').update(Buffer.from(base64Data, 'base64')).digest('hex');
+}
+
+export function findItemByImageHash(items, targetHash) {
+  if (!targetHash || !Array.isArray(items)) return null;
+  const direct = items.find((it) => it.imageHash && it.imageHash === targetHash);
+  if (direct) return direct;
+
+  for (const it of items) {
+    if (it.imageHash) continue;
+    const inline = readLocalImageAsInlineData(it.originalImageUrl || it.imageUrl);
+    if (!inline?.data) continue;
+    if (computeBase64Sha256(inline.data) === targetHash) {
+      return it;
+    }
+  }
+  return null;
+}
+
 export function saveBase64Image(base64Data, mimeType = 'image/png', prefix = 'img') {
   ensureDirs();
   if (!base64Data || typeof base64Data !== 'string') {
@@ -138,6 +159,18 @@ export function addItem(payload) {
     originalImageUrl = saveDataUrlImage(payload.originalImageDataUrl, 'orig');
   }
 
+  let imageHash = payload.imageHash || null;
+  if (!imageHash && payload.imageDataUrl) {
+    const m = String(payload.imageDataUrl).match(/^data:([^,]*);base64,(.+)$/);
+    imageHash = computeBase64Sha256(m ? m[2] : payload.imageDataUrl);
+  }
+  if (!imageHash && (originalImageUrl || imageUrl)) {
+    const inline = readLocalImageAsInlineData(originalImageUrl || imageUrl);
+    if (inline?.data) {
+      imageHash = computeBase64Sha256(inline.data);
+    }
+  }
+
   const item = {
     id: `item-${crypto.randomUUID().slice(0, 8)}`,
     name: String(payload.name || 'Untitled Garment').trim(),
@@ -151,6 +184,7 @@ export function addItem(payload) {
     wears: Math.max(0, Math.round(Number(payload.wears) || 0)),
     imageUrl,
     originalImageUrl,
+    imageHash,
     notes: String(payload.notes || '').trim(),
     createdAt: new Date().toISOString(),
     lastWornAt: payload.lastWornAt || null,

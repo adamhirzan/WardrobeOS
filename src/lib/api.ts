@@ -1,5 +1,5 @@
 import {
-  CatalogExtraction,
+  CatalogResponse,
   HealthStatus,
   OotdLog,
   OotdMatchDetail,
@@ -93,7 +93,7 @@ export const api = {
     request<{ ok: boolean }>(`/api/outfits/${id}`, { method: 'DELETE' }),
 
   catalogImage: (imageDataUrl: string) =>
-    request<{ extracted: CatalogExtraction }>('/api/ai/catalog', {
+    request<CatalogResponse>('/api/ai/catalog', {
       method: 'POST',
       body: JSON.stringify({ imageDataUrl }),
     }),
