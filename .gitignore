@@ -1,0 +1,30 @@
+# Environment files
+.env
+.env.*
+.env.local
+.env.*.local
+*.env
+
+# API keys, certificates, and secrets
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*api_key*
+*apikey*
+*api-key*
+*secret*
+*secrets*
+.secrets
+credentials.json
+service-account*.json
+
+# Common OS, editor, and dependency artifacts
+.DS_Store
+Thumbs.db
+*.log
+node_modules/
+__pycache__/
+.venv/
+venv/
